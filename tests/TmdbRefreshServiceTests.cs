@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Net;
 using System.Threading.Tasks;
 using Shoko.Abstractions.Metadata;
 using Shoko.Abstractions.Metadata.Enums;
@@ -16,6 +17,8 @@ namespace Shoko.Plugin.Tmdb.Tests;
 public sealed class TmdbRefreshServiceTests : IDisposable
 {
     private static readonly MetadataGuid _show = TmdbIds.Series(1001);
+
+    private const string NotFoundBody = """{"success":false,"status_code":34,"status_message":"The resource you requested could not be found."}""";
 
     private readonly TmdbServiceHarness _harness = new();
 
@@ -226,6 +229,40 @@ public sealed class TmdbRefreshServiceTests : IDisposable
         await _harness.Refresh.RefreshShow(1001, new(), TestContext.Current.CancellationToken);
 
         Assert.Equal([gone], _harness.StoreData.RemovedOrderings);
+    }
+
+    [Fact]
+    public async Task AnEpisodeGroupTmdbListsButCannotGiveKeepsItsStoredOrdering()
+    {
+        _harness.RouteShow();
+        _harness.Routes.Json("tv/episode_group/5acf93e60e0a26346d0000ce", NotFoundBody, HttpStatusCode.NotFound);
+        await _harness.Refresh.RefreshShow(1001, new(), TestContext.Current.CancellationToken);
+        var ordering = Assert.Single(_harness.StoreData.Orderings.Values);
+        var gone = TmdbIds.Ordering("gone");
+        _harness.StoreData.Orderings[gone] = new() { ID = gone, SeriesID = _show };
+
+        Assert.True(await _harness.Refresh.RefreshShow(1001, new(), TestContext.Current.CancellationToken));
+
+        Assert.Equal(2, _harness.Routes.Count("tv/episode_group/5acf93e60e0a26346d0000ce"));
+        Assert.Same(ordering, _harness.StoreData.Orderings[ordering.ID]);
+        Assert.Equal([gone], _harness.StoreData.RemovedOrderings);
+        Assert.Equal(3, _harness.StoreData.Series[_show].Episodes.Count);
+    }
+
+    [Fact]
+    public async Task ASeasonTmdbListsButCannotGiveKeepsWhatIsStoredOfIt()
+    {
+        _harness.RouteShow();
+        _harness.Routes.Json("tv/1001/season/1", NotFoundBody, HttpStatusCode.NotFound);
+        await _harness.Refresh.RefreshShow(1001, new(), TestContext.Current.CancellationToken);
+        var stored = _harness.StoreData.Series[_show];
+
+        Assert.True(await _harness.Refresh.RefreshShow(1001, new(), TestContext.Current.CancellationToken));
+
+        var series = _harness.StoreData.Series[_show];
+        Assert.Equal(stored.Seasons.Select(season => season.ID), series.Seasons.Select(season => season.ID));
+        Assert.Equal(stored.Episodes.Select(episode => episode.ID), series.Episodes.Select(episode => episode.ID));
+        Assert.Single(_harness.StoreData.Orderings.Values);
     }
 
     [Fact]

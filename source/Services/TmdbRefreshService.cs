@@ -55,8 +55,9 @@ public sealed class TmdbRefreshService(
     ///   credits and the episode groups and fetches no episode on its own,
     ///   so the episodes keep the trailers stored for them. A refresh with a
     ///   last refresh time inside the changes window only fetches the seasons
-    ///   and episodes TMDB changed since. A show TMDB no longer has is left as it was
-    ///   stored. The core matches the linked anime's episodes again once the
+    ///   and episodes TMDB changed since. A show TMDB no longer has is left
+    ///   as it was stored, and so is a season TMDB lists but cannot give.
+    ///   The core matches the linked anime's episodes again once the
     ///   refresh is done.
     /// </remarks>
     /// <param name="showID">The TMDB show ID.</param>
@@ -65,7 +66,6 @@ public sealed class TmdbRefreshService(
     /// <returns>Whether TMDB had the show.</returns>
     /// <exception cref="ArgumentNullException"><paramref name="options"/> is <c>null</c>.</exception>
     /// <exception cref="MetadataProviderNotConfiguredException">No API key is configured.</exception>
-    /// <exception cref="InvalidOperationException">TMDB listed a season it then did not give.</exception>
     public async Task<bool> RefreshShow(int showID, MetadataRefreshOptions options, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -109,18 +109,23 @@ public sealed class TmdbRefreshService(
             if (changes is not null && !changes.SeasonNumbers.Contains(listedSeason.SeasonNumber) && storedSeasons.TryGetValue(seasonID, out var unchangedSeason))
             {
                 logger.LogDebug("Keeping season {SeasonNumber} of TMDB show {ShowID}, which did not change.", listedSeason.SeasonNumber, show.Id);
-                seasons.Add(CarrySeason(unchangedSeason));
-                foreach (var episode in storedEpisodes.Values.Where(episode => episode.SeasonID == seasonID).OrderBy(episode => episode.EpisodeNumber))
-                {
-                    episodes.Add(CarryEpisode(episode, storeTrailers));
-                    credits.Add(new(seasonID, episode.ID, null, null));
-                }
-
+                CarrySeasonWithEpisodes(unchangedSeason);
                 continue;
             }
 
-            var season = await apiClient.GetSeason(show.Id, listedSeason.SeasonNumber, TvSeasonMethods.Translations, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException($"TMDB listed season {listedSeason.SeasonNumber} of show {show.Id}, then gave none.");
+            if (await apiClient.GetSeason(show.Id, listedSeason.SeasonNumber, TvSeasonMethods.Translations, cancellationToken).ConfigureAwait(false) is not { } season)
+            {
+                // A season TMDB lists but cannot give keeps what is stored of it, if anything.
+                logger.LogWarning(
+                    "TMDB listed season {SeasonNumber} of show {ShowID}, then gave none. Keeping what is stored of it.",
+                    listedSeason.SeasonNumber,
+                    show.Id
+                );
+                if (storedSeasons.TryGetValue(seasonID, out var storedSeason))
+                    CarrySeasonWithEpisodes(storedSeason);
+                continue;
+            }
+
             seasons.Add(TmdbEntityMapper.ToSeasonData(season, languages) with { ID = seasonID });
             foreach (var listed in season.Episodes ?? [])
             {
@@ -164,6 +169,16 @@ public sealed class TmdbRefreshService(
                         TmdbCredits.Crew(episodeCredits.Crew, show.OriginalLanguage)
                     )
                     : new(seasonID, episodeID, null, null));
+            }
+        }
+
+        void CarrySeasonWithEpisodes(ISeason storedSeason)
+        {
+            seasons.Add(CarrySeason(storedSeason));
+            foreach (var episode in storedEpisodes.Values.Where(episode => episode.SeasonID == storedSeason.ID).OrderBy(episode => episode.EpisodeNumber))
+            {
+                episodes.Add(CarryEpisode(episode, storeTrailers));
+                credits.Add(new(storedSeason.ID, episode.ID, null, null));
             }
         }
 
@@ -294,14 +309,14 @@ public sealed class TmdbRefreshService(
     /// </summary>
     /// <remarks>
     ///   A collection none of whose episodes is stored keeps whatever was
-    ///   stored for it, and one the core will not take is logged and kept as
-    ///   it was, rather than failing the refresh.
+    ///   stored for it, and one TMDB lists but cannot give, or the core will
+    ///   not take, is logged and kept as it was, rather than failing the
+    ///   refresh.
     /// </remarks>
     /// <param name="show">The show, with its episode groups.</param>
     /// <param name="storedEpisodes">The show's stored episodes.</param>
     /// <param name="cancellationToken">Cancels the work.</param>
     /// <returns>A task that completes once the orderings are written.</returns>
-    /// <exception cref="InvalidOperationException">TMDB listed an episode group it then did not give.</exception>
     private async Task UpdateOrderings(TvShow show, IReadOnlySet<MetadataGuid> storedEpisodes, CancellationToken cancellationToken)
     {
         var seriesID = TmdbIds.Series(show.Id);
@@ -312,9 +327,13 @@ public sealed class TmdbRefreshService(
                 continue;
 
             // The show only lists a collection; its groups come on their own.
-            var collection = await apiClient.GetEpisodeGroup(listed.Id, cancellationToken).ConfigureAwait(false)
-                ?? throw new InvalidOperationException($"TMDB listed episode group {listed.Id} of show {show.Id}, then gave none.");
             kept.Add(TmdbIds.Ordering(listed.Id));
+            if (await apiClient.GetEpisodeGroup(listed.Id, cancellationToken).ConfigureAwait(false) is not { } collection)
+            {
+                logger.LogWarning("TMDB listed episode group {GroupID} of show {ShowID}, then gave none. Keeping what is stored of it.", listed.Id, show.Id);
+                continue;
+            }
+
             if (collection.Network is { Id: > 0 } network)
                 stores.Studios.SaveNetworks([TmdbEntityMapper.ToNetworkData(network)]);
             if (TmdbOrderings.ToOrderingData(show.Id, collection, storedEpisodes) is not { } ordering)
