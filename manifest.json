@@ -18,6 +18,24 @@
   "icon_url": "https://raw.githubusercontent.com/ShokoAnime/Shoko.Plugin.Tmdb/stable/source/Assets/icon.svg",
   "releases": [
     {
+      "version": "1.4.2",
+      "tag": "v1.4.2",
+      "released_at": "2026-11-29T02:01:48.7902773Z",
+      "channel": "Stable",
+      "release_notes": "An episode group or season that TMDB lists but cannot return is now skipped, keeping what was stored of it, instead of failing the whole show refresh.\n\nRequires Shoko Server with \u0060Shoko.Abstractions\u0060 \u00606.0.0\u0060.",
+      "dependencies": [],
+      "archives": [
+        {
+          "runtime": "any",
+          "abstraction": "6.0.0",
+          "url": "https://github.com/ShokoAnime/Shoko.Plugin.Tmdb/releases/download/v1.4.2/TMDB-v1.4.2-any.zip",
+          "checksum": "sha256:37df1482091ff79f6d44f46c02f38ba5d306b0e406722a011bb70fadfb74c369",
+          "packed_size": 621131,
+          "unpacked_size": 2167898
+        }
+      ]
+    },
+    {
       "version": "1.4.1",
       "tag": "v1.4.1",
       "released_at": "2026-11-27T20:12:04.4811136Z",
