@@ -252,8 +252,8 @@ public static class TmdbEntityMapper
             OriginalCountryCode = country,
             OriginalLanguageCode = language,
             Gender = GenderOf(person.Gender),
-            BirthDay = person.Birthday is { } birthday ? new FuzzyDateOnly(DateOnly.FromDateTime(birthday)) : null,
-            DeathDay = person.Deathday is { } deathday ? new FuzzyDateOnly(DateOnly.FromDateTime(deathday)) : null,
+            BirthDay = PersonDateOf(person.Birthday),
+            DeathDay = PersonDateOf(person.Deathday),
             PlaceOfBirth = TmdbTexts.Clean(person.PlaceOfBirth),
             IsRestricted = person.Adult,
             Resources = [.. Homepage(person.Homepage), .. ImdbResource(person.ExternalIds?.ImdbId ?? person.ImdbId, "name")],
@@ -333,6 +333,21 @@ public static class TmdbEntityMapper
     /// <returns>The network to store.</returns>
     public static MetadataNetworkData ToNetworkData(TmdbNetwork network)
         => ToNetworkData(network.Id, network.Name, network.OriginCountry);
+
+    /// <summary>
+    ///   A person's date of birth or death, from TMDB's. A date in year 1
+    ///   stands for one whose year is unknown, so it keeps only its month and
+    ///   day.
+    /// </summary>
+    /// <param name="date">TMDB's date.</param>
+    /// <returns>The date, or <c>null</c> when TMDB has none.</returns>
+    public static FuzzyDateOnly? PersonDateOf(DateTime? date)
+        => date switch
+        {
+            null => null,
+            { Year: 1 } known => new FuzzyDateOnly(null, known.Month, known.Day),
+            { } known => new FuzzyDateOnly(DateOnly.FromDateTime(known)),
+        };
 
     /// <summary>
     ///   A person's gender, from TMDB's.

@@ -145,6 +145,14 @@ public sealed class TmdbMappingTests
     public void TmdbsOwnLanguageCodesAreRead(string code, string? country, TitleLanguage expected)
         => Assert.Equal(expected, TmdbTexts.Language(code, country));
 
+    [Fact]
+    public void APersonDateInYearOneKeepsOnlyItsMonthAndDay()
+    {
+        Assert.Equal(new FuzzyDateOnly(null, 1, 27), TmdbEntityMapper.PersonDateOf(new System.DateTime(1, 1, 27)));
+        Assert.Equal(new FuzzyDateOnly(new System.DateOnly(1989, 9, 27)), TmdbEntityMapper.PersonDateOf(new System.DateTime(1989, 9, 27)));
+        Assert.Null(TmdbEntityMapper.PersonDateOf(null));
+    }
+
     #endregion
 
     #region Credits
