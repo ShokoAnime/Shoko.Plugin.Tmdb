@@ -199,9 +199,9 @@ public static class TmdbEntityMapper
         if (string.IsNullOrEmpty(country) || movie.ReleaseDates?.Results?.FirstOrDefault(result => result.Iso_3166_1 == country) is not { ReleaseDates: { } releases })
             return movie.ReleaseDate;
 
-        return releases.FirstOrDefault(release => release.Type is ReleaseDateType.TheatricalLimited or ReleaseDateType.Theatrical)?.ReleaseDate
-            ?? releases.FirstOrDefault(release => release.Type is ReleaseDateType.Premiere)?.ReleaseDate
-            ?? releases.FirstOrDefault()?.ReleaseDate
+        return releases.Where(release => release.Type is ReleaseDateType.TheatricalLimited or ReleaseDateType.Theatrical).MinBy(release => release.ReleaseDate)?.ReleaseDate
+            ?? releases.Where(release => release.Type is ReleaseDateType.Premiere).MinBy(release => release.ReleaseDate)?.ReleaseDate
+            ?? releases.MinBy(release => release.ReleaseDate)?.ReleaseDate
             ?? movie.ReleaseDate;
     }
 
